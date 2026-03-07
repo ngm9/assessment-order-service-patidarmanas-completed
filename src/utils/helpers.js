@@ -1,40 +1,50 @@
-const POLL_INTERVAL_MS = 2000;
+const POLL_INTERVAL_MS = 5000;
+const BATCH_SIZE = 100;
 
-// Subtle inefficiencies:
-// - Uses a growing in-memory buffer that is never cleared, causing memory growth.
-// - Re-reads and re-processes orders that may have already been processed.
-// - Performs many separate writes instead of batching.
-const processingBuffer = [];
+let isProcessing = false;
 
 async function pollAndProcessOrders(Order, OrderProcessingLog) {
-  const pendingOrders = await Order.find({ status: 'PENDING' });
+  if (isProcessing) return;
+  isProcessing = true;
 
-  // Append to buffer without clearing previous entries
-  processingBuffer.push(...pendingOrders);
+  try {
+    // Process in batches to limit memory usage
+    const pendingOrders = await Order.find({ status: 'PENDING' })
+      .select('_id status')
+      .limit(BATCH_SIZE)
+      .lean();
 
-  for (const order of processingBuffer) {
-    if (order.status === 'PENDING') {
-      const previousStatus = order.status;
-      order.status = 'COMPLETED';
-      order.updatedAt = new Date();
-      await order.save();
+    if (pendingOrders.length === 0) return;
 
-      await OrderProcessingLog.create({
-        orderId: String(order._id),
-        fromStatus: previousStatus,
-        toStatus: order.status,
-        note: 'Auto-processed by polling worker',
-        createdAt: new Date()
-      });
-    }
+    const orderIds = pendingOrders.map((o) => o._id);
+    const now = new Date();
+
+    // Bulk update all pending orders to COMPLETED
+    await Order.updateMany(
+      { _id: { $in: orderIds }, status: 'PENDING' },
+      { $set: { status: 'COMPLETED', updatedAt: now } }
+    );
+
+    // Bulk insert processing logs
+    const logEntries = orderIds.map((id) => ({
+      orderId: String(id),
+      fromStatus: 'PENDING',
+      toStatus: 'COMPLETED',
+      note: 'Auto-processed by polling worker',
+      createdAt: now
+    }));
+
+    await OrderProcessingLog.insertMany(logEntries);
+  } finally {
+    isProcessing = false;
   }
 }
 
 function startOrderPollingWorker(Order, OrderProcessingLog) {
-  // Fire and forget interval; no backpressure or concurrency control
   setInterval(() => {
     pollAndProcessOrders(Order, OrderProcessingLog).catch((err) => {
       console.error('Error in order polling worker:', err.message);
+      isProcessing = false;
     });
   }, POLL_INTERVAL_MS);
 }

@@ -15,11 +15,9 @@ const OrderSchema = new Schema(
         title: { type: String, required: true },
         price: { type: Number, required: true },
         category: { type: String },
-        // Unstructured metadata can become large
         metadata: { type: Schema.Types.Mixed }
       }
     ],
-    // A general-purpose metadata blob used by various features
     metadata: { type: Schema.Types.Mixed },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now }
@@ -28,6 +26,9 @@ const OrderSchema = new Schema(
     collection: 'orders'
   }
 );
+
+OrderSchema.index({ status: 1, createdAt: -1 });
+OrderSchema.index({ userId: 1, createdAt: -1 });
 
 const OrderProcessingLogSchema = new Schema(
   {
@@ -41,6 +42,8 @@ const OrderProcessingLogSchema = new Schema(
     collection: 'order_processing_logs'
   }
 );
+
+OrderProcessingLogSchema.index({ orderId: 1, createdAt: 1 });
 
 const Order = mongoose.model('Order', OrderSchema);
 const OrderProcessingLog = mongoose.model('OrderProcessingLog', OrderProcessingLogSchema);
