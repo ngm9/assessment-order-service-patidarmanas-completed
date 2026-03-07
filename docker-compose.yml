@@ -1,0 +1,22 @@
+services:
+  mongo:
+    image: mongo
+    container_name: utkrusht_mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - /root/task/data/mongo:/data/db
+      - /root/task/seed_database.js:/docker-entrypoint-initdb.d/seed_database.js:ro
+    restart: unless-stopped
+
+  api:
+    build:
+      context: /root/task
+      dockerfile: Dockerfile
+    container_name: utkrusht_api
+    depends_on:
+      - mongo
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+    working_dir: /root/task
